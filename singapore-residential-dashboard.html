@@ -218,7 +218,7 @@ window.TRANSACTION_DATA_GZIP = "H4sIAAAAAAACA7S93ZIeOXIl+Cq0vtFNajfwD8zdRzKLzGaS
   const EC_FIELDS = [
     { name: "project_name", label: "Project Name", kind: "select", index: 1, values: "Project Name" },
     { name: "transacted_price", label: "Transacted Price ($)", kind: "range", index: 2, scale: 100, step: 1 },
-    { name: "area_sqft", label: "Area (SQFT)", kind: "range", index: 3, scale: 100, step: 0.01 },
+    { name: "area_sqft", label: "Area (SQFT)", kind: "select-number", index: 3, scale: 100 },
     { name: "unit_price_psf", label: "Unit Price ($ PSF)", kind: "range", index: 4, scale: 1, step: 1 },
     { name: "sale_date", label: "Sale Date", kind: "month", index: 0 },
     { name: "street_name", label: "Street Name", kind: "select", index: 5, values: "Street Name" },
@@ -278,12 +278,16 @@ window.TRANSACTION_DATA_GZIP = "H4sIAAAAAAACA7S93ZIeOXIl+Cq0vtFNajfwD8zdRzKLzGaS
 
   function renderField(dataset, field) {
     const id = `${dataset.name}-${field.name}`;
-    if (field.kind === "select") {
-      const values = dataset.values[field.values];
+    if (field.kind === "select" || field.kind === "select-number") {
+      const options = field.kind === "select-number"
+        ? [...new Set(dataset.rows.map((row) => row[field.index]))]
+          .sort((a, b) => a - b)
+          .map((value) => ({ value, label: (value / field.scale).toFixed(2) }))
+        : dataset.values[field.values].map((label, value) => ({ value, label }));
       return `<label class="field-filter" for="${id}">${field.label}
         <select id="${id}" data-field="${field.name}" aria-label="${field.label}">
           <option value="">All</option>
-          ${values.map((value, index) => `<option value="${index}">${escapeHtml(value)}</option>`).join("")}
+          ${options.map((option) => `<option value="${option.value}">${escapeHtml(option.label)}</option>`).join("")}
         </select>
       </label>`;
     }
@@ -317,7 +321,7 @@ window.TRANSACTION_DATA_GZIP = "H4sIAAAAAAACA7S93ZIeOXIl+Cq0vtFNajfwD8zdRzKLzGaS
   }
 
   function fieldMatches(row, dataset, field, controls) {
-    if (field.kind === "select") {
+    if (field.kind === "select" || field.kind === "select-number") {
       const selected = controls[0].value;
       return selected === "" || row[field.index] === Number(selected);
     }
