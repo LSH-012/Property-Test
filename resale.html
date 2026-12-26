@@ -289,6 +289,7 @@ window.TRANSACTION_DATA_GZIP = "H4sIAAAAAAACA7S93ZIeOXIl+Cq0vtFNajfwD8zdRzKLzGaS
           <option value="">All</option>
           ${options.map((option) => `<option value="${option.value}">${escapeHtml(option.label)}</option>`).join("")}
         </select>
+        ${field.name === "area_sqft" ? '<span class="filter-hint">Available sizes update when you choose a project.</span>' : ""}
       </label>`;
     }
     if (field.kind === "text") {
@@ -343,7 +344,7 @@ window.TRANSACTION_DATA_GZIP = "H4sIAAAAAAACA7S93ZIeOXIl+Cq0vtFNajfwD8zdRzKLzGaS
     return (min === null || value >= min) && (max === null || value <= max);
   }
 
-  function getFilteredRows(dataset) {
+  function getFilteredRows(dataset, excludedField = null) {
     const earliest = periodStart(dataset);
     const latest = dataset.months[dataset.months.length - 1];
     const controlsByField = new Map();
@@ -356,6 +357,7 @@ window.TRANSACTION_DATA_GZIP = "H4sIAAAAAAACA7S93ZIeOXIl+Cq0vtFNajfwD8zdRzKLzGaS
       if (month < earliest || month > latest) continue;
       let matches = true;
       for (const field of dataset.fields) {
+        if (field.name === excludedField) continue;
         if (!fieldMatches(row, dataset, field, controlsByField.get(field.name))) {
           matches = false;
           break;
@@ -364,6 +366,27 @@ window.TRANSACTION_DATA_GZIP = "H4sIAAAAAAACA7S93ZIeOXIl+Cq0vtFNajfwD8zdRzKLzGaS
       if (matches) matched.push(row);
     }
     return matched;
+  }
+
+  function updateEcSqftOptions(dataset) {
+    if (dataset.name !== "EC") return;
+    const sqftField = dataset.fields.find((field) => field.name === "area_sqft");
+    const sqftSelect = advancedFilters.querySelectorAll(`[data-field="${sqftField.name}"]`)[0];
+    const projectSelect = advancedFilters.querySelectorAll('[data-field="project_name"]')[0];
+    const selected = sqftSelect.value;
+    if (!projectSelect.value) {
+      sqftSelect.replaceChildren(new Option("Select a project first", ""));
+      sqftSelect.disabled = true;
+      return;
+    }
+    const sizes = [...new Set(getFilteredRows(dataset, sqftField.name).map((row) => row[sqftField.index]))]
+      .sort((a, b) => a - b);
+    sqftSelect.replaceChildren(new Option("All sizes for this project", ""));
+    for (const size of sizes) {
+      sqftSelect.add(new Option((size / sqftField.scale).toFixed(2), String(size)));
+    }
+    sqftSelect.disabled = false;
+    if (sizes.includes(Number(selected))) sqftSelect.value = selected;
   }
 
   function summarizeRows(dataset, rows) {
@@ -459,6 +482,7 @@ window.TRANSACTION_DATA_GZIP = "H4sIAAAAAAACA7S93ZIeOXIl+Cq0vtFNajfwD8zdRzKLzGaS
 
   function render() {
     const dataset = getDataset(marketFilter.value, window.TRANSACTION_DATA);
+    updateEcSqftOptions(dataset);
     const selectedRows = getFilteredRows(dataset);
     const { monthly, ranked } = summarizeRows(dataset, selectedRows);
     const total = selectedRows.length;
