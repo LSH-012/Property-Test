@@ -40,6 +40,18 @@
     select { min-height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; background: white; color: var(--ink); font-size: 12px; }
     select:focus { outline: 2px solid #bbdcd3; border-color: var(--teal); }
     .filter-count { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .advanced-filters { margin: 0 0 16px; border: 1px solid var(--line); border-radius: 12px; background: white; box-shadow: var(--shadow); }
+    .advanced-filters summary { padding: 14px 16px; cursor: pointer; font-size: 12px; font-weight: 700; }
+    .advanced-filters summary span { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 450; }
+    .advanced-content { padding: 0 16px 16px; border-top: 1px solid var(--line); }
+    .filter-group-title { margin: 15px 0 10px; color: var(--teal); font-size: 10px; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
+    .filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .field-filter { min-width: 0; display: grid; gap: 5px; color: var(--ink); font-size: 11px; font-weight: 650; }
+    .field-filter select, .field-filter input { width: 100%; min-width: 0; min-height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); font-size: 11px; font-weight: 450; }
+    .field-filter select:focus, .field-filter input:focus { outline: 2px solid #bbdcd3; border-color: var(--teal); }
+    .range-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .filter-hint { color: var(--muted); font-size: 10px; font-weight: 450; }
+    .advanced-actions { display: flex; justify-content: flex-end; margin-top: 13px; }
     .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
     .card { border: 1px solid var(--line); border-radius: 12px; background: white; box-shadow: var(--shadow); }
     .metric { min-height: 122px; padding: 18px 20px; }
@@ -84,6 +96,7 @@
       .filter-label { flex-basis: 100%; }
       .filters select { flex: 1 1 42%; min-width: 0; }
       .filter-count { flex-basis: 100%; margin-left: 4px; }
+      .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .metric { min-height: 110px; padding: 15px; }
       .metric-value { font-size: 20px; }
       .panel { padding: 16px; }
@@ -110,7 +123,7 @@
     <aside class="notice">
       <span class="notice-mark" aria-hidden="true">i</span>
       <div><strong>Using your HDB and URA transaction files</strong>
-        HDB data has 247,694 resale records (Jan 2017–Dec 2026). URA files add 15,803 Executive Condominium records (Dec 2021–Dec 2026). The URA exports overlap in Oct 2023; rows are kept as supplied because they have no unique transaction ID, and the extracts may be incomplete. Dec 2026 may be partial. These are recorded transactions, not asking prices.
+        Both views now use the uploaded transaction rows, so the filters can use the original CSV fields. URA exports overlap in Oct 2023; rows are kept as supplied because they have no unique transaction ID, and the extracts may be incomplete. Dec 2026 may be partial. These are recorded transactions, not asking prices.
       </div>
     </aside>
 
@@ -120,14 +133,6 @@
         <option value="HDB">HDB resale</option>
         <option value="EC">Executive Condominium</option>
       </select>
-      <select id="area-filter" aria-label="Town or project"></select>
-      <select id="district-filter" aria-label="Postal district" hidden></select>
-      <select id="flat-filter" aria-label="HDB flat type"><option value="*">All flat types</option></select>
-      <select id="sale-type-filter" aria-label="EC sale type" hidden>
-        <option value="*">New sale and resale</option>
-        <option value="New Sale">New sale</option>
-        <option value="Resale">Resale</option>
-      </select>
       <select id="period-filter" aria-label="Date range">
         <option value="all">All available dates</option>
         <option value="5">Past 5 years</option>
@@ -136,6 +141,14 @@
       </select>
       <span class="filter-count" id="transaction-count"></span>
     </section>
+
+    <details class="advanced-filters" open>
+      <summary>Advanced filters <span id="filter-summary">Choose from all fields in the selected transaction file</span></summary>
+      <div class="advanced-content">
+        <div id="advanced-filter-controls"></div>
+        <div class="advanced-actions"><button class="button" id="reset-filters" type="button">Clear field filters</button></div>
+      </div>
+    </details>
 
     <section class="cards" aria-label="Market summary">
       <article class="card metric"><div class="metric-label">Transactions in range</div><div class="metric-value" id="total-count">—</div><div class="metric-foot" id="total-count-foot">Completed transactions</div></article>
@@ -172,11 +185,10 @@
     <div class="error" id="data-error" role="alert"></div>
     <footer class="footer">
       <span id="source-note">Sources: uploaded HDB resale CSV and URA Executive Condominium CSV exports.</span>
-      <span>EC price per sq ft uses the URA-reported unit price.</span>
+      <span id="psf-footnote">HDB price per sq ft is calculated from floor area.</span>
     </footer>
   </main>
-  <script src="hdb-resale-summary.js"></script>
-  <script src="ec-transactions.js"></script>
+  <script src="transaction-data.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

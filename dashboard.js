@@ -1,38 +1,48 @@
 (() => {
   const error = document.getElementById("data-error");
-  if (!window.HDB_RESALE_SUMMARY || !window.EC_TRANSACTIONS) {
-    error.textContent = "Could not load the dashboard data. Keep hdb-resale-summary.js and ec-transactions.js beside resale.html.";
+  const dataScript = window.TRANSACTION_DATA_GZIP;
+  if (!dataScript) {
+    error.textContent = "Could not load transaction-data.js. Keep it beside resale.html.";
     error.style.display = "block";
     return;
   }
 
-  const hdbRecords = window.HDB_RESALE_SUMMARY.records.map(([month, town, flatType, count, medianPrice, medianPsf]) => ({
-    month, town, flatType, count, medianPrice, medianPsf
-  }));
-  const ecTransactions = window.EC_TRANSACTIONS.rows.map(([month, project, district, saleType, price, psf]) => ({
-    month, project, district, saleType, price, psf
-  }));
-  const hdbMonths = [...new Set(hdbRecords
-    .filter((row) => row.town === "*" && row.flatType === "*")
-    .map((row) => row.month))].sort();
-  const hdbTowns = [...new Set(hdbRecords
-    .map((row) => row.town)
-    .filter((value) => value !== "*"))].sort();
-  const flatTypes = [...new Set(hdbRecords
-    .map((row) => row.flatType)
-    .filter((value) => value !== "*"))].sort();
-  const ecProjects = [...new Set(ecTransactions.map((row) => row.project))].sort();
-  const ecDistricts = [...new Set(ecTransactions.map((row) => row.district))]
-    .sort((a, b) => Number(a) - Number(b));
-  const ecMonths = [...new Set(ecTransactions.map((row) => row.month))].sort();
+  const HDB_FIELDS = [
+    { name: "month", label: "Month", kind: "month", index: 0 },
+    { name: "town", label: "Town", kind: "select", index: 1, values: "town" },
+    { name: "flat_type", label: "Flat type", kind: "select", index: 2, values: "flat_type" },
+    { name: "block", label: "Block", kind: "text", index: 3, values: "block" },
+    { name: "street_name", label: "Street name", kind: "text", index: 4, values: "street_name" },
+    { name: "storey_range", label: "Storey range", kind: "select", index: 5, values: "storey_range" },
+    { name: "floor_area_sqm", label: "Floor area (sqm)", kind: "range", index: 6, scale: 100, step: 0.01 },
+    { name: "flat_model", label: "Flat model", kind: "select", index: 7, values: "flat_model" },
+    { name: "lease_commence_date", label: "Lease commence year", kind: "range", index: 8, scale: 1, step: 1 },
+    { name: "remaining_lease", label: "Remaining lease (months)", kind: "range", index: 9, scale: 1, step: 1 },
+    { name: "resale_price", label: "Resale price ($)", kind: "range", index: 10, scale: 100, step: 1 }
+  ];
+  const EC_FIELDS = [
+    { name: "project_name", label: "Project Name", kind: "select", index: 1, values: "Project Name" },
+    { name: "transacted_price", label: "Transacted Price ($)", kind: "range", index: 2, scale: 100, step: 1 },
+    { name: "area_sqft", label: "Area (SQFT)", kind: "range", index: 3, scale: 100, step: 0.01 },
+    { name: "unit_price_psf", label: "Unit Price ($ PSF)", kind: "range", index: 4, scale: 1, step: 1 },
+    { name: "sale_date", label: "Sale Date", kind: "month", index: 0 },
+    { name: "street_name", label: "Street Name", kind: "select", index: 5, values: "Street Name" },
+    { name: "type_of_sale", label: "Type of Sale", kind: "select", index: 6, values: "Type of Sale" },
+    { name: "type_of_area", label: "Type of Area", kind: "select", index: 7, values: "Type of Area" },
+    { name: "area_sqm", label: "Area (SQM)", kind: "range", index: 8, scale: 100, step: 0.01 },
+    { name: "unit_price_psm", label: "Unit Price ($ PSM)", kind: "range", index: 9, scale: 1, step: 1 },
+    { name: "nett_price", label: "Nett Price ($)", kind: "select", index: 10, values: "Nett Price($)" },
+    { name: "property_type", label: "Property Type", kind: "select", index: 11, values: "Property Type" },
+    { name: "number_of_units", label: "Number of Units", kind: "range", index: 12, scale: 1, step: 1 },
+    { name: "tenure", label: "Tenure", kind: "select", index: 13, values: "Tenure" },
+    { name: "postal_district", label: "Postal District", kind: "select", index: 14, values: "Postal District" },
+    { name: "market_segment", label: "Market Segment", kind: "select", index: 15, values: "Market Segment" },
+    { name: "floor_level", label: "Floor Level", kind: "select", index: 16, values: "Floor Level" }
+  ];
 
   const marketFilter = document.getElementById("market-filter");
-  const areaFilter = document.getElementById("area-filter");
-  const districtFilter = document.getElementById("district-filter");
-  const flatFilter = document.getElementById("flat-filter");
-  const saleTypeFilter = document.getElementById("sale-type-filter");
   const periodFilter = document.getElementById("period-filter");
-
+  const advancedFilters = document.getElementById("advanced-filter-controls");
   const number = (value) => new Intl.NumberFormat("en-SG", { maximumFractionDigits: 0 }).format(value);
   const money = (value) => new Intl.NumberFormat("en-SG", {
     style: "currency", currency: "SGD", maximumFractionDigits: 0
@@ -45,108 +55,146 @@
 
   function median(values) {
     if (!values.length) return null;
-    const sorted = [...values].sort((a, b) => a - b);
-    const mid = Math.floor(sorted.length / 2);
-    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    values.sort((a, b) => a - b);
+    const mid = Math.floor(values.length / 2);
+    return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
   }
 
-  function setOptions(select, values, firstLabel) {
-    select.replaceChildren(new Option(firstLabel, "*"));
-    for (const value of values) select.add(new Option(value, value));
+  function getDataset(market, data) {
+    return market === "HDB"
+      ? { name: "HDB", rows: data.hdb.rows, months: data.hdb.months, values: data.hdb.values, fields: HDB_FIELDS }
+      : { name: "EC", rows: data.ec.rows, months: data.ec.months, values: data.ec.values, fields: EC_FIELDS };
   }
 
-  function currentMonths() {
-    return marketFilter.value === "HDB" ? hdbMonths : ecMonths;
+  function renderFilters(dataset) {
+    const groups = [
+      { title: dataset.name === "HDB" ? "HDB resale source fields" : "URA Executive Condominium source fields", fields: dataset.fields }
+    ];
+    advancedFilters.innerHTML = groups.map((group) => `
+      <h3 class="filter-group-title">${group.title}</h3>
+      <div class="filter-grid">${group.fields.map((field) => renderField(dataset, field)).join("")}</div>
+    `).join("");
+    document.getElementById("filter-summary").textContent = `All ${dataset.fields.length} source fields for ${dataset.name === "HDB" ? "HDB resale" : "Executive Condominium"} transactions`;
+    advancedFilters.querySelectorAll("select, input").forEach((control) => {
+      control.addEventListener("change", render);
+      control.addEventListener("input", scheduleRender);
+    });
   }
 
-  function periodBounds() {
-    const months = currentMonths();
-    const latestMonth = months[months.length - 1];
-    if (periodFilter.value === "all" || !latestMonth) return { start: months[0], end: latestMonth };
+  function renderField(dataset, field) {
+    const id = `${dataset.name}-${field.name}`;
+    if (field.kind === "select") {
+      const values = dataset.values[field.values];
+      return `<label class="field-filter" for="${id}">${field.label}
+        <select id="${id}" data-field="${field.name}" aria-label="${field.label}">
+          <option value="">All</option>
+          ${values.map((value, index) => `<option value="${index}">${escapeHtml(value)}</option>`).join("")}
+        </select>
+      </label>`;
+    }
+    if (field.kind === "text") {
+      return `<label class="field-filter" for="${id}">${field.label}
+        <input id="${id}" type="search" data-field="${field.name}" placeholder="Enter all or part of the value" autocomplete="off">
+      </label>`;
+    }
+    if (field.kind === "month") {
+      return `<label class="field-filter">${field.label}
+        <span class="range-inputs">
+          <input type="month" data-field="${field.name}" data-bound="min" aria-label="${field.label} from">
+          <input type="month" data-field="${field.name}" data-bound="max" aria-label="${field.label} to">
+        </span>
+      </label>`;
+    }
+    return `<label class="field-filter">${field.label}
+      <span class="range-inputs">
+        <input type="number" step="${field.step}" data-field="${field.name}" data-bound="min" placeholder="Min" aria-label="${field.label} minimum">
+        <input type="number" step="${field.step}" data-field="${field.name}" data-bound="max" placeholder="Max" aria-label="${field.label} maximum">
+      </span>
+    </label>`;
+  }
+
+  function periodStart(dataset) {
+    const latestMonth = dataset.months[dataset.months.length - 1];
+    if (periodFilter.value === "all") return dataset.months[0];
     const [year, month] = latestMonth.split("-").map(Number);
     const startIndex = year * 12 + month - 1 - (Number(periodFilter.value) * 12 - 1);
-    return {
-      start: `${Math.floor(startIndex / 12)}-${String(startIndex % 12 + 1).padStart(2, "0")}`,
-      end: latestMonth
-    };
+    return `${Math.floor(startIndex / 12)}-${String(startIndex % 12 + 1).padStart(2, "0")}`;
   }
 
-  function configureMarket() {
-    const isEc = marketFilter.value === "EC";
-    setOptions(areaFilter, isEc ? ecProjects : hdbTowns, isEc ? "All EC projects" : "All HDB towns");
-    setOptions(districtFilter, ecDistricts, "All postal districts");
-    areaFilter.setAttribute("aria-label", isEc ? "EC project" : "HDB town");
-    districtFilter.hidden = !isEc;
-    saleTypeFilter.hidden = !isEc;
-    flatFilter.hidden = isEc;
-    document.getElementById("trend-title").textContent = isEc
-      ? "Median EC transaction price by month"
-      : "Median HDB resale price by month";
-    document.getElementById("trend-subtitle").textContent = isEc
-      ? "Monthly median for selected EC project, district and sale type"
-      : "Monthly median for selected town and flat type";
-    document.getElementById("ranking-title").textContent = isEc ? "Most active EC projects" : "Most active HDB towns";
-    document.getElementById("active-area-label").textContent = isEc ? "Most active project" : "Most active town";
-    document.getElementById("total-count-foot").textContent = isEc
-      ? "URA EC transactions in the selected files"
-      : "HDB resale records in the selected file";
-    document.getElementById("psf-foot").textContent = isEc
-      ? "As reported in the URA files"
-      : "Calculated from recorded floor area";
-  }
-
-  function selectedHdbRows() {
-    const { start, end } = periodBounds();
-    return hdbRecords.filter((row) =>
-      row.town === areaFilter.value
-      && row.flatType === flatFilter.value
-      && row.month >= start && row.month <= end
-    );
-  }
-
-  function selectedEcTransactions() {
-    const { start, end } = periodBounds();
-    return ecTransactions.filter((row) =>
-      (areaFilter.value === "*" || row.project === areaFilter.value)
-      && (districtFilter.value === "*" || row.district === districtFilter.value)
-      && (saleTypeFilter.value === "*" || row.saleType === saleTypeFilter.value)
-      && row.month >= start && row.month <= end
-    );
-  }
-
-  function summarizeEcByMonth(transactions) {
-    const groups = new Map();
-    for (const transaction of transactions) {
-      if (!groups.has(transaction.month)) groups.set(transaction.month, []);
-      groups.get(transaction.month).push(transaction);
+  function fieldMatches(row, dataset, field, controls) {
+    if (field.kind === "select") {
+      const selected = controls[0].value;
+      return selected === "" || row[field.index] === Number(selected);
     }
-    return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, rows]) => ({
+    if (field.kind === "text") {
+      const query = controls[0].value.trim().toLocaleLowerCase();
+      if (!query) return true;
+      const value = dataset.values[field.values][row[field.index]].toLocaleLowerCase();
+      return value.includes(query);
+    }
+    if (field.kind === "month") {
+      const month = dataset.months[row[field.index]];
+      const start = controls[0].value;
+      const end = controls[1].value;
+      return (!start || month >= start) && (!end || month <= end);
+    }
+    const value = row[field.index];
+    const min = controls[0].value === "" ? null : Number(controls[0].value) * field.scale;
+    const max = controls[1].value === "" ? null : Number(controls[1].value) * field.scale;
+    return (min === null || value >= min) && (max === null || value <= max);
+  }
+
+  function getFilteredRows(dataset) {
+    const earliest = periodStart(dataset);
+    const latest = dataset.months[dataset.months.length - 1];
+    const controlsByField = new Map();
+    for (const field of dataset.fields) {
+      controlsByField.set(field.name, [...advancedFilters.querySelectorAll(`[data-field="${field.name}"]`)]);
+    }
+    const matched = [];
+    for (const row of dataset.rows) {
+      const month = dataset.months[row[0]];
+      if (month < earliest || month > latest) continue;
+      let matches = true;
+      for (const field of dataset.fields) {
+        if (!fieldMatches(row, dataset, field, controlsByField.get(field.name))) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) matched.push(row);
+    }
+    return matched;
+  }
+
+  function summarizeRows(dataset, rows) {
+    const months = new Map();
+    const areas = new Map();
+    for (const row of rows) {
+      const month = dataset.months[row[0]];
+      if (!months.has(month)) months.set(month, { prices: [], psfs: [], count: 0 });
+      const summary = months.get(month);
+      summary.count++;
+      if (dataset.name === "HDB") {
+        summary.prices.push(row[10] / 100);
+        summary.psfs.push((row[10] / row[6]) / 10.7639);
+        const area = dataset.values.town[row[1]];
+        areas.set(area, (areas.get(area) || 0) + 1);
+      } else {
+        summary.prices.push(row[2] / 100);
+        summary.psfs.push(row[4]);
+        const area = dataset.values["Project Name"][row[1]];
+        areas.set(area, (areas.get(area) || 0) + 1);
+      }
+    }
+    const monthly = [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, values]) => ({
       month,
-      count: rows.length,
-      medianPrice: median(rows.map((row) => row.price)),
-      medianPsf: median(rows.map((row) => row.psf))
+      count: values.count,
+      medianPrice: median(values.prices),
+      medianPsf: median(values.psfs)
     }));
-  }
-
-  function rankedAreas() {
-    const { start, end } = periodBounds();
-    const counts = new Map();
-    if (marketFilter.value === "HDB") {
-      for (const row of hdbRecords) {
-        if (row.town !== "*" && row.flatType === flatFilter.value && row.month >= start && row.month <= end) {
-          counts.set(row.town, (counts.get(row.town) || 0) + row.count);
-        }
-      }
-    } else {
-      for (const row of ecTransactions) {
-        if ((districtFilter.value === "*" || row.district === districtFilter.value)
-          && (saleTypeFilter.value === "*" || row.saleType === saleTypeFilter.value)
-          && row.month >= start && row.month <= end) {
-          counts.set(row.project, (counts.get(row.project) || 0) + 1);
-        }
-      }
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const ranked = [...areas.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+    return { monthly, ranked };
   }
 
   function drawPriceChart(rows, isEc) {
@@ -182,11 +230,10 @@
     svg.innerHTML = parts.join("");
   }
 
-  function drawAreaBars() {
-    const values = rankedAreas();
-    const max = Math.max(1, ...values.map(([, count]) => count));
-    document.getElementById("town-bars").innerHTML = values.length
-      ? values.map(([area, count]) => `<div class="bar-row">
+  function drawAreaBars(ranked) {
+    const max = Math.max(1, ...ranked.map(([, count]) => count));
+    document.getElementById("town-bars").innerHTML = ranked.length
+      ? ranked.map(([area, count]) => `<div class="bar-row">
           <span class="bar-name" title="${escapeHtml(area)}">${escapeHtml(area)}</span><span class="bar-value">${number(count)}</span>
           <div class="track"><div class="fill" style="width:${count / max * 100}%"></div></div>
         </div>`).join("")
@@ -205,44 +252,92 @@
       : '<tr><td class="empty" colspan="4">No transactions for these filters.</td></tr>';
   }
 
+  let renderTimer;
+  function scheduleRender() {
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(render, 180);
+  }
+
   function render() {
-    const isEc = marketFilter.value === "EC";
-    const rows = isEc ? summarizeEcByMonth(selectedEcTransactions()) : selectedHdbRows();
-    const totalCount = rows.reduce((sum, row) => sum + row.count, 0);
-    const latest = [...rows].filter((row) => row.count > 0).sort((a, b) => b.month.localeCompare(a.month))[0];
-    const active = rankedAreas()[0];
-    document.getElementById("total-count").textContent = number(totalCount);
-    document.getElementById("transaction-count").textContent = `${number(totalCount)} transactions`;
+    const dataset = getDataset(marketFilter.value, window.TRANSACTION_DATA);
+    const selectedRows = getFilteredRows(dataset);
+    const { monthly, ranked } = summarizeRows(dataset, selectedRows);
+    const total = selectedRows.length;
+    const latest = monthly[monthly.length - 1];
+    const isEc = dataset.name === "EC";
+    document.getElementById("total-count").textContent = number(total);
+    document.getElementById("transaction-count").textContent = `${number(total)} transactions`;
+    document.getElementById("total-count-foot").textContent = isEc
+      ? "Executive Condominium records in uploaded URA files"
+      : "HDB resale records in uploaded CSV";
     document.getElementById("latest-median").textContent = latest ? money(latest.medianPrice) : "—";
     document.getElementById("latest-psf").textContent = latest ? `$${number(latest.medianPsf)}` : "—";
     document.getElementById("latest-month-label").textContent = latest ? monthLabel(latest.month) : "No transactions in range";
-    document.getElementById("active-town").textContent = active ? active[0] : "—";
-    document.getElementById("active-town-count").textContent = active ? `${number(active[1])} transactions in range` : "By transaction count in range";
-    drawPriceChart(rows, isEc);
-    drawAreaBars();
-    drawTable(rows);
+    document.getElementById("active-area-label").textContent = isEc ? "Most active project" : "Most active town";
+    document.getElementById("active-town").textContent = ranked[0]?.[0] || "—";
+    document.getElementById("active-town-count").textContent = ranked[0]
+      ? `${number(ranked[0][1])} transactions in selected results`
+      : "By transaction count in selected results";
+    document.getElementById("trend-title").textContent = isEc
+      ? "Median EC transaction price by month"
+      : "Median HDB resale price by month";
+    document.getElementById("trend-subtitle").textContent = isEc
+      ? "Monthly median for all selected URA transaction fields"
+      : "Monthly median for all selected HDB resale fields";
+    document.getElementById("ranking-title").textContent = isEc ? "Most active EC projects" : "Most active HDB towns";
+    document.getElementById("psf-footnote").textContent = isEc
+      ? "EC price per sq ft uses the URA-reported unit price."
+      : "HDB price per sq ft is calculated from transaction price and floor area.";
+    drawPriceChart(monthly, isEc);
+    drawAreaBars(ranked);
+    drawTable(monthly);
   }
 
-  setOptions(flatFilter, flatTypes, "All flat types");
-  configureMarket();
-  [areaFilter, districtFilter, flatFilter, saleTypeFilter, periodFilter].forEach((control) => control.addEventListener("change", render));
-  marketFilter.addEventListener("change", () => {
-    configureMarket();
+  function refreshFields() {
+    const dataset = getDataset(marketFilter.value, window.TRANSACTION_DATA);
+    renderFilters(dataset);
     render();
-  });
-  document.getElementById("export-button").addEventListener("click", () => {
-    const isEc = marketFilter.value === "EC";
-    const rows = isEc ? summarizeEcByMonth(selectedEcTransactions()) : selectedHdbRows();
-    const csv = [
-      "month,transactions,median_price_sgd,median_price_per_sqft_sgd",
-      ...rows.map((row) => [row.month, row.count, row.medianPrice, row.medianPsf].join(","))
-    ].join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = isEc ? "ec-monthly-summary.csv" : "hdb-resale-monthly-summary.csv";
-    link.click();
-    URL.revokeObjectURL(url);
-  });
-  render();
+  }
+
+  function resetFilters() {
+    advancedFilters.querySelectorAll("select").forEach((control) => { control.value = ""; });
+    advancedFilters.querySelectorAll("input").forEach((control) => { control.value = ""; });
+    periodFilter.value = "all";
+    render();
+  }
+
+  async function initialize() {
+    try {
+      if (!("DecompressionStream" in window)) throw new Error("This browser does not support compressed dashboard data. Please use a recent version of Chrome, Edge, Safari, or Firefox.");
+      const bytes = Uint8Array.from(atob(dataScript), (character) => character.charCodeAt(0));
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+      window.TRANSACTION_DATA = await new Response(stream).json();
+      document.getElementById("source-note").textContent =
+        `${number(window.TRANSACTION_DATA.hdb.rows.length)} HDB resale rows · ${number(window.TRANSACTION_DATA.ec.rows.length)} URA EC rows.`;
+      renderFilters(getDataset(marketFilter.value, window.TRANSACTION_DATA));
+      render();
+      marketFilter.addEventListener("change", refreshFields);
+      periodFilter.addEventListener("change", render);
+      document.getElementById("reset-filters").addEventListener("click", resetFilters);
+      document.getElementById("export-button").addEventListener("click", () => {
+        const dataset = getDataset(marketFilter.value, window.TRANSACTION_DATA);
+        const { monthly } = summarizeRows(dataset, getFilteredRows(dataset));
+        const csv = [
+          "month,transactions,median_price_sgd,median_price_per_sqft_sgd",
+          ...monthly.map((row) => [row.month, row.count, row.medianPrice, row.medianPsf].join(","))
+        ].join("\n");
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = dataset.name === "EC" ? "ec-monthly-summary.csv" : "hdb-resale-monthly-summary.csv";
+        link.click();
+        URL.revokeObjectURL(url);
+      });
+    } catch (exception) {
+      error.textContent = exception instanceof Error ? exception.message : "Could not load the transaction data.";
+      error.style.display = "block";
+    }
+  }
+
+  initialize();
 })();
